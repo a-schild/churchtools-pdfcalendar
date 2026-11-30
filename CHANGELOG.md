@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Updated dependencies: phpoffice/phpspreadsheet 5.12.0, guzzlehttp/guzzle 7.17.0,
+  guzzlehttp/psr7 2.13.6, guzzlehttp/promises 2.6.2, monolog/monolog 3.13.0
+- Composer resolves dependencies for PHP 8.2 (`config.platform.php`), so the lock
+  file stays installable on PHP 8.2 even when it is updated with a newer PHP
+
 ## [1.5.0 2026-09-19]
 
 ### Changed

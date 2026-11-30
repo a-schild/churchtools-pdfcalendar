@@ -9,24 +9,30 @@ PHP web application that generates PDF and XLSX calendars from ChurchTools event
 **Requirements:** PHP 8.2+, Composer, web server
 
 **Local toolchain:** PHP and Composer are not on `PATH` on this machine. They ship with
-Laragon — prepend `C:\laragon\bin\php\php-8.3.30-Win32-vs16-x64` and `C:\laragon\bin\composer`
+Laragon — prepend `C:\laragon\bin\php\php-8.3.<n>-Win32-vs16-x64` and `C:\laragon\bin\composer`
 to `$env:Path` before running `php` or `composer`. (The installed PHP build changes over
-time — run `ls C:\laragon\bin\php` before assuming a version.)
+time — run `ls C:\laragon\bin\php` before assuming a version; 8.3.33 was current on
+2026-11-30.)
 
 `composer update` against the `churchtools-api` VCS repository hits GitHub's anonymous
 API rate limit ("Could not authenticate against github.com"). Pass the `gh` token for
 the one command: `COMPOSER_AUTH="{\"github-oauth\":{\"github.com\":\"$(gh auth token)\"}}"`.
 
-The 8.3.30 CLI `php.ini` already loads openssl, mbstring, zip, curl, gd and fileinfo
-(passing them again only prints "Module already loaded" warnings), so this is enough:
+Whether the CLI loads the needed extensions depends on the build: 8.3.30 had a
+configured `php.ini`, 8.3.33 ships only `php.ini-development`/`-production`, so
+Composer fails with "openssl extension is required". Load them explicitly (on a
+configured build this only prints "Module already loaded" warnings):
 
 ```bash
-"C:/laragon/bin/php/php-8.3.30-Win32-vs16-x64/php.exe" /c/laragon/bin/composer/composer.phar install
+P=/c/laragon/bin/php/php-8.3.33-Win32-vs16-x64
+"$P/php.exe" -d extension_dir="$P/ext" -d extension=php_openssl.dll -d extension=php_mbstring.dll \
+  -d extension=php_zip.dll -d extension=php_curl.dll -d extension=php_gd.dll \
+  -d extension=php_fileinfo.dll /c/laragon/bin/composer/composer.phar install
 ```
 
-Older builds had a bare `php.ini` where Composer failed with "openssl extension is
-required"; in that case add `-d extension_dir="$P/ext" -d extension=php_openssl.dll …`
-for each of the extensions above.
+`src/composer.json` pins `config.platform.php` to `8.2.0`, the declared minimum, so a
+local PHP 8.3 does not lock packages that need 8.3 (e.g. maennchen/zipstream-php 3.2).
+Raise both together when dropping PHP 8.2.
 
 ## Build / Install
 
