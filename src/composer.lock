@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e9b0d76f13c53ab152a2ca0dde5143de",
+    "content-hash": "c2fcf4a91a02b1525b551221256c3238",
     "packages": [
         {
             "name": "5pm-hdh/churchtools-api",
