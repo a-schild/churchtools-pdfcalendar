@@ -71,6 +71,15 @@ ChurchTools session save/restore, `h()` escaping, `ctSafeColor()`, `getContrastC
 `ctSetText()` for XLSX cells. `UserInputException` marks errors whose message is safe to
 show and which keep the session.
 
+**`src/markdown.php`** (only used by `generatecalendar.php`): `CtMarkdownToRichText::writeCell()`
+writes the appointment description (`Appointment::getInformation()`, "Beschreibung" in
+ChurchTools, stored as Markdown) as an Excel rich text cell. It walks the
+league/commonmark AST; text without formatting falls back to `ctSetText()`. Rich text
+runs carry their own font and do **not** inherit the cell's font color, so callers pass
+the row's text color (ARGB) for colored legend rows. Raw HTML in the Markdown is shown
+as text, never interpreted. Only the description is Markdown: title and "Bemerkung"
+(`note`) are plain text, and the PDF does not show the description.
+
 ### Security rules
 
 - Escape every value from ChurchTools or the request with `h()` in HTML; colors go
@@ -98,6 +107,7 @@ show and which keep the session.
 | `5pm-hdh/churchtools-api` | ChurchTools REST API client (custom branch: `dev-appointment-tag-support`) |
 | `a-schild/pdfcalendarbuilder` | PDF calendar grid generation (wraps TCPDF) |
 | `phpoffice/phpspreadsheet` | XLSX generation |
+| `league/commonmark` | Parses the Markdown of appointment descriptions for the XLSX rich text |
 
 ### Configuration
 

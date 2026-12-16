@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [Unreleased]
+
+### Added
+- XLSX: the appointment description ("Weitere infos") is formatted like in ChurchTools.
+  ChurchTools stores it as Markdown; the export now shows bold, italic, strikethrough
+  and code, larger bold headings, bullet and numbered lists, quotes and code blocks
+  instead of the raw Markdown characters. Links are shown as "Text (URL)".
+  The column is 60 characters wide and multi-line descriptions wrap.
+
+### Changed
+- New dependency league/commonmark 2.10 (Markdown parser)
+
 ## [1.5.1 2026-11-30]
 
 ### Changed

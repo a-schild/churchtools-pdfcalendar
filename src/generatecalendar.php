@@ -1,6 +1,7 @@
 <?php
 require __DIR__.'/vendor/autoload.php';
 require __DIR__.'/common.php';
+require __DIR__.'/markdown.php';
 
 use \CTApi\CTConfig;
 use \CTApi\Models\Calendars\Calendar\CalendarRequest;
@@ -19,6 +20,7 @@ $excelHeaderBGColor= 'dddddd';  // Background color of header line
 $excelHeaderFontSize= 12;       // Font size of header line
 $excelEvenBGColor= 'eeeeee';    // Background color of even month lines (Only with more than one month)
 $excelDateColWidth= 15;
+$excelInfoColWidth= 60;          // Width of the "Weitere infos" column (description, wrapped)
 $maxRangeMonths= 24;            // Maximum number of months for a user defined date range
 $paperFormats= ['A5', 'A4', 'A3', 'A2'];
 
@@ -353,7 +355,7 @@ try
                     cellColor($sheet, $myCol.$rowPos, $excelHeaderBGColor);
                     $sheet->setCellValue($myCol++.$rowPos, 'Bemerkung');
                     $sheet->getStyle( $myCol.$rowPos )->getFont()->setBold( true )->setSize($excelHeaderFontSize);
-                    //$sheet->getColumnDimension($myCol)->setAutoSize(true);
+                    $sheet->getColumnDimension($myCol)->setWidth($excelInfoColWidth);
                     cellColor($sheet, $myCol.$rowPos, $excelHeaderBGColor);
                     $sheet->setCellValue($myCol++.$rowPos, 'Weitere infos');
                     $sheet->getStyle( $myCol.$rowPos )->getFont()->setBold( true )->setSize($excelHeaderFontSize);
@@ -464,7 +466,13 @@ try
                         }
                         ctSetText($sheet, $myCol++.$rowPos, $title);
                         ctSetText($sheet, $myCol++.$rowPos, $remarks);
-                        ctSetText($sheet, $myCol++.$rowPos, $moreInfos);
+                        // The description is Markdown; rich text runs do not inherit the
+                        // row's font color, so colored legend rows pass it explicitly
+                        $infoCol = $myCol;
+                        CtMarkdownToRichText::writeCell($sheet, $myCol++.$rowPos, $moreInfos,
+                            ($printLegende && $useColors)
+                                ? aschild\PDFCalendarBuilder\ColorNames::html2html(getContrastColor($calendar->getColor()), false)
+                                : null);
 
                         if ($link != null) {
                             ctSetText($sheet, $myCol.$rowPos, $link);
@@ -483,6 +491,11 @@ try
                             if (ctIsWebUrl($image)) {
                                 $sheet->getCell($myCol.$rowPos)->getHyperlink()->setUrl($image)->setTooltip("Click to download image");
                             }
+                        }
+                        if ($sheet->getStyle($infoCol.$rowPos)->getAlignment()->getWrapText()) {
+                            // Multi-line description: align the other cells of the row at the top
+                            $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getAlignment()
+                                ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP);
                         }
                         if ($printLegende )
                         {

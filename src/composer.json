@@ -24,7 +24,8 @@
         "5pm-hdh/churchtools-api": "dev-appointment-tag-support",
         "phpoffice/phpspreadsheet": "^5.12.0",
         "guzzlehttp/guzzle": "^7.17.0",
-        "guzzlehttp/psr7": "^2.13.6"
+        "guzzlehttp/psr7": "^2.13.6",
+        "league/commonmark": "^2.10.10"
     },
     "config": {
         "platform": {
