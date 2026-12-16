@@ -130,7 +130,7 @@ as text, never interpreted. Only the description is Markdown: title and "Bemerku
 - XLSX text cells use `ctSetText()` (`setCellValue()` turns a leading `=` into a
   formula); only `ctIsWebUrl()` links become hyperlinks.
 - `common.php` disables the API client file log (`CTLog::enableFileLog(false)`), which
-  would otherwise write into `vendor/` inside the web root. `src/.htaccess` blocks
+  would otherwise write into `vendor/` inside the web root. `src/.htaccess` (README has the nginx equivalent; keep both in step) blocks
   `vendor/`, `tools/`, Composer files, `config.php`, `common.php` and `markdown.php`.
 - The API client does *not* round-trip the session cookie via
   `getSessionCookieString()`/`setSessionCookie()`: the string loses the domain of a

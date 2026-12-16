@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [Unreleased]
+
+### Documentation
+- README: example nginx configuration that blocks the same paths as `src/.htaccess`
+  (nginx ignores `.htaccess`, so `vendor/` and the helper files were reachable)
+
 ## [1.6.0 2026-12-16]
 
 ### Added

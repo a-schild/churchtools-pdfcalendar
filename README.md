@@ -35,7 +35,22 @@ Currently the UI is in german only
 - Serve the application over HTTPS only, the login form sends ChurchTools passwords
 - `src/.htaccess` blocks web access to `vendor/`, `tools/`, the Composer files,
   `config.php` and the PHP helper files. On nginx or other servers without `.htaccess`
-  support, deny these paths in the server configuration.
+  support, deny these paths in the server configuration. For nginx, add this to the
+  `server` block, before the `location ~ \.php$` block (nginx uses the first matching
+  regex location):
+
+  ```nginx
+  # Same paths as src/.htaccess
+  location ~* ^/(vendor|tools)(/|$) {
+      return 404;
+  }
+  location ~* ^/(composer\.(json|lock)|config\.(php|sample)|common\.php|markdown\.php)$ {
+      return 404;
+  }
+  ```
+
+  The paths assume the application is served from the web root (`root .../src;`).
+  For a subdirectory, put its path in front, e.g. `^/calendar/(vendor|tools)(/|$)`.
 - Without `serverURL` in `config.php`, users may log in to any public ChurchTools
   host. Set it to restrict the installation to your own server.
 
