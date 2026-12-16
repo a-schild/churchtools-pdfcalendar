@@ -3,7 +3,7 @@
     "description":"Generates pdf calendars from churchtool servers",
     "keywords": ["pdf", "calendar", "ct", "churchtools"],
     "type": "project",
-    "version": "1.5.1",
+    "version": "1.6.0",
     "license": "Apache-2.0",
     "authors": [
         {
@@ -20,15 +20,21 @@
     ],
     "require": {
         "php": "^8.2",
-        "a-schild/pdfcalendarbuilder": "^1.0.16",
+        "a-schild/pdfcalendarbuilder": "^2.0.0",
         "5pm-hdh/churchtools-api": "dev-appointment-tag-support",
-        "phpoffice/phpspreadsheet": "^5.12.0",
-        "guzzlehttp/guzzle": "^7.17.0",
-        "guzzlehttp/psr7": "^2.13.6"
+        "phpoffice/phpspreadsheet": "^5.13.0",
+        "guzzlehttp/guzzle": "^7.19.0",
+        "guzzlehttp/psr7": "^2.13.8",
+        "league/commonmark": "^2.10.13"
     },
     "config": {
         "platform": {
             "php": "8.2.0"
         }
+    },
+    "scripts": {
+        "build-fonts": "@php tools/build-fonts.php",
+        "post-install-cmd": ["@build-fonts"],
+        "post-update-cmd": ["@build-fonts"]
     }
 }

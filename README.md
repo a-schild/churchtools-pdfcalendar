@@ -22,22 +22,27 @@ Currently the UI is in german only
 - Copy/expand the sources on your webserver
 - Copy `config.sample` to `config.php`
 - Modify the serverURL to match your churchtool server name
-- Run composer to install the required dependencies
+- Run composer in `src/` to install the required dependencies
   ```
-  composer update
+  composer install --no-dev --optimize-autoloader
   ```
+  This also generates the PDF font files (TCPDF 7 ships none) into
+  `vendor/tecnickcom/tc-lib-pdf-font/target/fonts/`. The step downloads the font
+  sources, so it needs network access; without the fonts the PDF export fails with
+  `unable to read file: helvetica.json`. Run `composer run build-fonts` to repeat it.
 
 ## Security notes
 - Serve the application over HTTPS only, the login form sends ChurchTools passwords
-- `src/.htaccess` blocks web access to `vendor/`, the Composer files and `config.php`.
-  On nginx or other servers without `.htaccess` support, deny these paths in the
-  server configuration.
+- `src/.htaccess` blocks web access to `vendor/`, `tools/`, the Composer files,
+  `config.php` and the PHP helper files. On nginx or other servers without `.htaccess`
+  support, deny these paths in the server configuration.
 - Without `serverURL` in `config.php`, users may log in to any public ChurchTools
   host. Set it to restrict the installation to your own server.
 
 ## Usage
 - Go to the `index.php` page with your webbrowser and enter your ct credentials
-- Select the calendars and the period to export, then generate a PDF or XLSX file.
+- Select the calendars and/or resources and the period to export, then generate a PDF or
+  XLSX file. Resource bookings that are confirmed or wait for confirmation are included.
   Available periods:
   - previous, current or next month (1 page)
   - previous, current or next year (12 pages)

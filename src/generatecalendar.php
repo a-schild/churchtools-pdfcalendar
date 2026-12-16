@@ -1,14 +1,13 @@
 <?php
 require __DIR__.'/vendor/autoload.php';
 require __DIR__.'/common.php';
+require __DIR__.'/markdown.php';
 
-use \CTApi\CTConfig;
 use \CTApi\Models\Calendars\Calendar\CalendarRequest;
-use \CTApi\Models\Calendars\Resource\ResourceRequest;
-use \CTApi\Models\Events\Service\ServiceRequest;
 use \CTApi\Models\Calendars\Appointment\AppointmentRequest;
+use \CTApi\Models\Calendars\Resource\ResourceBookingsRequest;
+use \CTApi\Models\Calendars\Resource\ResourceRequest;
 use \CTApi\Models\Common\Tag\TagRequest;
-use \CTApi\Utils\CTDateTimeService;
 use \PhpOffice\PhpSpreadsheet\Spreadsheet;
 use \PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
@@ -19,16 +18,13 @@ $excelHeaderBGColor= 'dddddd';  // Background color of header line
 $excelHeaderFontSize= 12;       // Font size of header line
 $excelEvenBGColor= 'eeeeee';    // Background color of even month lines (Only with more than one month)
 $excelDateColWidth= 15;
+$excelInfoColWidth= 60;          // Width of the "Weitere infos" column (description, wrapped)
 $maxRangeMonths= 24;            // Maximum number of months for a user defined date range
+$resourceColor= '#d9d9d9';      // Background color of resource bookings (resources have no color)
+$bookingStatusIds= [1, 2];      // Booking status: 1 = waiting for confirmation, 2 = confirmed
 $paperFormats= ['A5', 'A4', 'A3', 'A2'];
 
-$buildPDF= true;
-$buildXLSX= true;
-if (isset($_REQUEST['outputFormatXLSX']))
-{
-    $buildPDF= false;
-    $buildXLSX= true;
-}
+$buildPDF= !isset($_REQUEST['outputFormatXLSX']);
 
 
 function cellColor($sheet,$cells,$color){
@@ -63,6 +59,14 @@ try
         }
     }
 
+    // Selected resources, keyed by ID; only resources the user can see are accepted
+    $outputResources= array();
+    foreach (ResourceRequest::all() as $resource) {
+        if (isset($_POST['RES_'.$resource->getId()])) {
+            $outputResources[(string)$resource->getId()]= $resource;
+        }
+    }
+
     // Collect selected tag IDs
     $selectedTagIds = array();
     $allTags = TagRequest::allAppointmentTags();
@@ -86,7 +90,7 @@ try
         $showPublic= true;
     }
     
-    if (sizeof($outputCalendars) != 0 )
+    if (count($outputCalendars) + count($outputResources) > 0)
     {
         $paperFormat = "A4";
         if (isset($_POST['sel_paper']))
@@ -182,45 +186,12 @@ try
             $startDate->setTime(0, 0);
             $endDate->setTime(23, 59, 59);
 
-            $dDiffToStart = $startDate->diff($now);
-            $dDiffToEnd = $endDate->diff($now);
-
-            $a1= $dDiffToStart->format('%a');
-            $a2= $dDiffToEnd->format('%a');
-
-            $numberPreviousDays = (intval($dDiffToStart->format('%a'))+1)*-1;
-            $numberNextDays     = intval($dDiffToEnd->format('%a'))+1;
-
-//            echo "Prev: ".$numberPreviousDays . "<br>";
-//            echo "Next: ".$numberNextDays . "<br>";
-            
-            $calEntries= null;
-            $resEntries= null;
-            if (sizeof($outputCalendars) > 0)
+            // Get calendar entries and resource bookings for the month
+            $fromDate= $startDate->format("Y-m-d");
+            $toDate= $endDate->format("Y-m-d");
+            $calEntries= [];
+            if (count($outputCalendars) > 0)
             {
-                // Get calendar entries for month
-                // Make sure to have a valid expression, and not something like "now - -1"
-//                 if ($numberPreviousDays < 0) {
-//                     $fromDate= Date('Y-m-d', strtotime('+'.($numberPreviousDays*-1).' days'));
-//                 } else {
-//                     $fromDate= Date('Y-m-d', strtotime('-'.$numberPreviousDays.' days'));
-//                 }
-//                 // Make sure to have a valid expression, and not something like "now - -1"
-//                 if ($numberNextDays < 0) {
-//                     $toDate= Date('Y-m-d', strtotime('-'.($numberNextDays*-1).' days'));
-//                 } else {
-//                     $toDate= Date('Y-m-d', strtotime('+'.$numberNextDays.' days'));
-//                 }
-
-//            var_dump($startDate);
-//            var_dump($endDate);
-//            
-                $fromDate= $startDate->format("Y-m-d");
-                $toDate= $endDate->format("Y-m-d");
-//            echo "From: ".$fromDate;
-//            echo "To  : ".$toDate."<br>";
-            
-                 
                 $calEntries= AppointmentRequest::forCalendars($outputCalendarsIDS)->where('from', $fromDate)
                     ->where('to', $toDate)
                     ->includeTags()
@@ -228,33 +199,22 @@ try
 
                 $calEntries= filterPublicPrivate($calEntries, $showPublic, $showPrivate);
                 $calEntries= filterByTags($calEntries, $selectedTagIds);
-//                $calEntriesUnfiltered = $api->getCalendarEvents($outputCalendars, $numberPreviousDays,
-//                    $numberNextDays);
-
-                // Filter out entries which are out of date (Due to repeat logic)
-                //
-                //
-//                $calUnsortedEntries= CalendarTools::filterCalendarEntries($calEntriesUnfiltered , $startDate->getTimestamp(), $endDate->getTimestamp());
-
-                // Sort array
-//                $calEntries= CalendarTools::sortCalendarEntries($calUnsortedEntries);
             }
-//            if (sizeof($outputResources) > 0)
-//            {
-//                // Get calendar entries for month
-//                // $resEntriesUnfiltered
-//                $resUnfilteredEntries= $api->getResourceBookings();
-//
-//                // Filter out entries which are out of date (Due to repeat logic)
-//                $resUnsortedEntries= BookingTools::filterBookingEntries($resUnfilteredEntries , $startDate->getTimestamp(), $endDate->getTimestamp());
-//
-//                // Sort array
-//                $resEntries= BookingTools::sortBookingEntries($resUnsortedEntries);
-//            }
+            $bookings= [];
+            if (count($outputResources) > 0)
+            {
+                $bookings= ResourceBookingsRequest::forResources(array_keys($outputResources))
+                    ->where('from', $fromDate)
+                    ->where('to', $toDate)
+                    ->where('status_ids', $bookingStatusIds)
+                    ->get();
+            }
 
-            if (count($outputCalendars) == 1) {
-                $thisCal      = $outputCalendars[0];
-                $caption      = $thisCal->getName();
+            // A single calendar or resource names the output and needs no legend
+            $singleSelection= count($outputCalendars) + count($outputResources) == 1;
+            if ($singleSelection) {
+                $caption      = count($outputCalendars) == 1 ? $outputCalendars[0]->getName()
+                                                             : reset($outputResources)->getName();
                 $printLegende = false;
             } else {
                 $caption      = "Kalender";
@@ -273,11 +233,12 @@ try
                         'August', 'September', 'Oktober', 'November', 'Dezember'));
                     $cal->setWeekStarts(1); // Europa
                     // $cal->setNumberFontSize(25); Für A3
-                    //$cal->setMargins(5,5,5,5);
                     $cal->setResizeRowHeightsIfNeeded(true);
                     $cal->setShrinkFontSizeIfNeeded(true);
                     $cal->setMargins(5,5,5,5);
                     $cal->setPrintEndTime($printEND);
+                    // Days with more than 100 entries (library default) end with this box
+                    $cal->setMoreEntriesText('Weitere Termine...');
                     $cal->startPDF();
                 }
                 else
@@ -353,7 +314,7 @@ try
                     cellColor($sheet, $myCol.$rowPos, $excelHeaderBGColor);
                     $sheet->setCellValue($myCol++.$rowPos, 'Bemerkung');
                     $sheet->getStyle( $myCol.$rowPos )->getFont()->setBold( true )->setSize($excelHeaderFontSize);
-                    //$sheet->getColumnDimension($myCol)->setAutoSize(true);
+                    $sheet->getColumnDimension($myCol)->setWidth($excelInfoColWidth);
                     cellColor($sheet, $myCol.$rowPos, $excelHeaderBGColor);
                     $sheet->setCellValue($myCol++.$rowPos, 'Weitere infos');
                     $sheet->getStyle( $myCol.$rowPos )->getFont()->setBold( true )->setSize($excelHeaderFontSize);
@@ -384,187 +345,132 @@ try
             }
 
             if ($printLegende && $buildPDF) {
-                if (sizeof($outputCalendars) > 0)
+                foreach ($outputCalendars as $thisCal) {
+                    if ($useColors) {
+                        $cal->addCategory($thisCal->getId(), $thisCal->getName(), getContrastColor($thisCal->getColor()),
+                            $thisCal->getColor());
+                    } else {
+                        $cal->addCategory($thisCal->getId(), $thisCal->getName(), '#ffffff',
+                            '#000000');
+                    }
+                }
+                if (count($outputResources) > 0) {
+                    // All resources share one color; each booking title starts with its resource name
+                    if ($useColors) {
+                        $cal->addCategory('resources', 'Ressourcen', getContrastColor($resourceColor), $resourceColor);
+                    } else {
+                        $cal->addCategory('resources', 'Ressourcen', '#ffffff', '#000000');
+                    }
+                }
+                $cal->printCategories();
+            }
+
+            $rows= array_merge(
+                appointmentRows($calEntries),
+                bookingRows($bookings, $outputResources, $resourceColor, !$singleSelection)
+            );
+            // Chronological order across calendars and resources (usort is stable)
+            usort($rows, fn($a, $b) => $a['start'] <=> $b['start']);
+
+            foreach ($rows as $row) {
+                $startDate = $row['start'];
+                $endDate   = $row['end'];
+                $title     = $row['title'];
+                $remarks   = $row['remarks'];
+                $rowColor  = $row['color'];
+                if ($buildPDF)
                 {
-                    foreach ($outputCalendars as $thisCal) {
-                        if ($useColors) {
-                            $cal->addCategory($thisCal->getId(), $thisCal->getName(), getContrastColor($thisCal->getColor()),
-                                $thisCal->getColor());
-                        } else {
-                            $cal->addCategory($thisCal->getId(), $thisCal->getName(), '#ffffff',
-                                '#000000');
-                        }
-                    }
-                    $cal->printCategories();
-                }
-            }
-
-            if ($calEntries != null)
-            {
-                $tz= new DateTimeZone('Europe/Zurich');
-                foreach ($calEntries as $entry) {
-                    $calendar  = $entry->getCalendar();
-                    $startDate = new DateTime($entry->getStartDate());
-                    $startDate->setTimezone($tz);
-                    $endDate = new DateTime($entry->getEndDate());
-                    $endDate->setTimezone($tz);
-                    $title     = $entry->getCaption();
-                    $remarks   = $entry->getNote();
-                    $moreInfos   = $entry->getInformation();
-                    $link   = $entry->getLink();
-                    $address = $entry->getAddress();
-                    $image  = ($entry->getImage() != null) ? $entry->getImage()->getFileUrl() : "";
-                    if ($buildPDF)
-                    {
-                        if ($remarks != null && strlen(trim($remarks)) > 0) {
-                            $title = $title.' ('.$remarks.')';
-                        }
-                        if ($showTags) {
-                            $tagNames= formatTagNames($entry);
-                            if (strlen($tagNames) > 0) {
-                                $title = $title.' ['.$tagNames.']';
-                            }
-                        }
-                        if ($useColors) {
-                            $cal->addEntry($startDate, $endDate, $title, getContrastColor($calendar->getColor()),
-                                $calendar->getColor());
-                        } else {
-                            $cal->addEntry($startDate, $endDate, $title, '#000000',
-                                '#ffffff');
-                        }
-                    }
-                    else
-                    {
-                        $myCol= 'A';
-                        if ($printLegende)
-                        {
-                            ctSetText($sheet, $myCol.$rowPos, $calendar->getName());
-                            $myCol++;
-                        }
-                        $sheet->getStyle($myCol.$rowPos)
-                            ->getNumberFormat() 
-                            ->setFormatCode( 
-                            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME 
-                            ); 
-                        // Convert to an Excel date/time 
-                        $excelStartDate= \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel( 
-                                          $startDate );  
-                        $sheet->setCellValue($myCol++.$rowPos, $excelStartDate);
-                        if ($printEND)
-                        {
-                            $sheet->getStyle($myCol.$rowPos)
-                                ->getNumberFormat() 
-                                ->setFormatCode( 
-                                \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME 
-                                ); 
-                            // Convert to an Excel date/time 
-                            $excelEndDate = \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel( 
-                                              $endDate );  
-                            $sheet->setCellValue($myCol++.$rowPos, $excelEndDate);
-                        }
-                        ctSetText($sheet, $myCol++.$rowPos, $title);
-                        ctSetText($sheet, $myCol++.$rowPos, $remarks);
-                        ctSetText($sheet, $myCol++.$rowPos, $moreInfos);
-
-                        if ($link != null) {
-                            ctSetText($sheet, $myCol.$rowPos, $link);
-                            if (ctIsWebUrl($link)) {
-                                $sheet->getCell($myCol.$rowPos)->getHyperlink()->setUrl($link)->setTooltip("Link öffnen");
-                            }
-                        }
-                        $myCol++;
-                        if ($address != null) {
-                            ctSetText($sheet, $myCol.$rowPos, makeAddressString($address));
-                        }
-                        $myCol++;
-                        ctSetText($sheet, $myCol++.$rowPos, formatTagNames($entry));
-                        if ($image != null) {
-                            ctSetText($sheet, $myCol.$rowPos, $image);
-                            if (ctIsWebUrl($image)) {
-                                $sheet->getCell($myCol.$rowPos)->getHyperlink()->setUrl($image)->setTooltip("Click to download image");
-                            }
-                        }
-                        if ($printLegende )
-                        {
-                            if ($useColors) {
-                                $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFont()->getColor()->
-                                        setARGB(aschild\PDFCalendarBuilder\ColorNames::html2html(getContrastColor($calendar->getColor()), false));                            
-                                $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFill()->
-                                        setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->
-                                        getStartColor()->
-                                        setARGB(aschild\PDFCalendarBuilder\ColorNames::html2html($calendar->getColor(), false));
-                            }
-                        }
-                        else if ($multiMonth)
-                        {
-                            if ($startDate->format("m") % 2 == 0)
-                            {
-                                if ($useColors) {
-                                    $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFill()->
-                                            setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->
-                                            getStartColor()->
-                                            setRGB($excelEvenBGColor);
-                                }
-                            }
-                        }
-                        $rowPos++;
-                    }
-                }
-            }
-
-            if ($resEntries != null)
-            {
-                foreach ($resEntries as $entry) {
-                    //var_dump($entry);
-                    $resource  = $visibleResources->getResource($entry->getResourceID());
-                    $startDate = $entry->getStartDate();
-                    $endDate = $entry->getEndDate();
-                    $title     = $entry->getTitle();
-                    $remarks   = $entry->getRemarks();
                     if ($remarks != null && strlen(trim($remarks)) > 0) {
                         $title = $title.' ('.$remarks.')';
                     }
-                    if ($buildPDF)
-                    {
-                        $cal->addEntry($startDate, $endDate, $title);
+                    if ($showTags && strlen($row['tags']) > 0) {
+                        $title = $title.' ['.$row['tags'].']';
                     }
-                    else
+                    if ($useColors) {
+                        $cal->addEntry($startDate, $endDate, $title, getContrastColor($rowColor), $rowColor);
+                    } else {
+                        $cal->addEntry($startDate, $endDate, $title, '#000000', '#ffffff');
+                    }
+                }
+                else
+                {
+                    $myCol= 'A';
+                    if ($printLegende)
                     {
-                        $myCol= 'A';
-                        if ($printLegende)
-                        {
-                            ctSetText($sheet, $myCol++.$rowPos, $resource->getDescription());
-                        }
-                        // Set the number format mask so that the excel timestamp  
-                        // will be displayed as a human-readable date/time 
+                        ctSetText($sheet, $myCol.$rowPos, $row['legend']);
+                        $myCol++;
+                    }
+                    $sheet->getStyle($myCol.$rowPos)
+                        ->getNumberFormat()
+                        ->setFormatCode(\PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME);
+                    // Convert to an Excel date/time
+                    $sheet->setCellValue($myCol++.$rowPos, \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($startDate));
+                    if ($printEND)
+                    {
                         $sheet->getStyle($myCol.$rowPos)
-                            ->getNumberFormat() 
-                            ->setFormatCode( 
-                            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME 
-                            ); 
-                        // Convert to an Excel date/time 
-                        $excelStartDate = \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel( 
-                                          $startDate );  
-                        $sheet->setCellValue($myCol++.$rowPos, $excelStartDate);
-                        if ($printEND)
-                        {
-                            // Set the number format mask so that the excel timestamp  
-                            // will be displayed as a human-readable date/time 
-                            $sheet->getStyle($myCol.$rowPos) 
-                                ->getNumberFormat() 
-                                ->setFormatCode( 
-                                \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME
-                                ); 
-                            // Convert to an Excel date/time 
-                            $excelEndDate = \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel( 
-                                              $endDate );  
-                            $sheet->setCellValue($myCol++.$rowPos, $excelEndDate);
-                        }
-                        ctSetText($sheet, $myCol++.$rowPos, $title);
-                        ctSetText($sheet, $myCol++.$rowPos, $remark);
-                        ctSetText($sheet, $myCol++.$rowPos, var_export($entry, true));
-                        $rowPos++;
+                            ->getNumberFormat()
+                            ->setFormatCode(\PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_DATE_DATETIME);
+                        $sheet->setCellValue($myCol++.$rowPos, \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($endDate));
                     }
+                    ctSetText($sheet, $myCol++.$rowPos, $title);
+                    ctSetText($sheet, $myCol++.$rowPos, $remarks);
+                    // The description is Markdown; rich text runs do not inherit the
+                    // row's font color, so colored legend rows pass it explicitly
+                    $infoCol = $myCol;
+                    CtMarkdownToRichText::writeCell($sheet, $myCol++.$rowPos, $row['info'],
+                        ($printLegende && $useColors)
+                            ? aschild\PDFCalendarBuilder\ColorNames::html2html(getContrastColor($rowColor), false)
+                            : null);
+
+                    $link = $row['link'];
+                    if ($link != null) {
+                        ctSetText($sheet, $myCol.$rowPos, $link);
+                        if (ctIsWebUrl($link)) {
+                            $sheet->getCell($myCol.$rowPos)->getHyperlink()->setUrl($link)->setTooltip("Link öffnen");
+                        }
+                    }
+                    $myCol++;
+                    if ($row['address'] !== '') {
+                        ctSetText($sheet, $myCol.$rowPos, $row['address']);
+                    }
+                    $myCol++;
+                    ctSetText($sheet, $myCol++.$rowPos, $row['tags']);
+                    $image = $row['image'];
+                    if ($image != null) {
+                        ctSetText($sheet, $myCol.$rowPos, $image);
+                        if (ctIsWebUrl($image)) {
+                            $sheet->getCell($myCol.$rowPos)->getHyperlink()->setUrl($image)->setTooltip("Click to download image");
+                        }
+                    }
+                    if ($sheet->getStyle($infoCol.$rowPos)->getAlignment()->getWrapText()) {
+                        // Multi-line description: align the other cells of the row at the top
+                        $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getAlignment()
+                            ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP);
+                    }
+                    if ($printLegende)
+                    {
+                        if ($useColors) {
+                            $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFont()->getColor()->
+                                    setARGB(aschild\PDFCalendarBuilder\ColorNames::html2html(getContrastColor($rowColor), false));
+                            $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFill()->
+                                    setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->
+                                    getStartColor()->
+                                    setARGB(aschild\PDFCalendarBuilder\ColorNames::html2html($rowColor, false));
+                        }
+                    }
+                    else if ($multiMonth)
+                    {
+                        if ($startDate->format("m") % 2 == 0)
+                        {
+                            if ($useColors) {
+                                $sheet->getStyle("A".$rowPos.":".$myCol.$rowPos)->getFill()->
+                                        setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->
+                                        getStartColor()->
+                                        setRGB($excelEvenBGColor);
+                            }
+                        }
+                    }
+                    $rowPos++;
                 }
             }
             
@@ -585,9 +491,9 @@ try
         else
         {
             $writer = new Xlsx($cal);
-            header('Content-Type:vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            header('Content-Disposition:attachment;filename="'."calendar-".$fileSuffix.'.xlsx"');
-            header('Cache-Control:max-age=0');
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="calendar-'.$fileSuffix.'.xlsx"');
+            header('Cache-Control: max-age=0');
             $writer->save('php://output');
         }
     }
@@ -617,10 +523,10 @@ try
 <?php        
     }
 }
-catch (Exception $e)
+catch (Throwable $e)
 {
-    $errorMessage= $e->getMessage();
-    $hasError= true;
+    // Throwable, not Exception: e.g. range_from[]=x is a TypeError in createFromFormat()
+    $errorMessage= ctPublicErrorMessage($e);
     // Errors the user can correct keep the login, anything else ends the session
     $isUserError= $e instanceof UserInputException;
     if (!$isUserError) {
@@ -655,20 +561,86 @@ catch (Exception $e)
 <?php } 
 
 
-function invertColor($hex) {
-    $hex = str_replace('#', '', $hex);
-    if (strlen($hex) !== 6) {
-        return '#000000';
-    }
-    $new = '';
-    for ($i = 0; $i < 3; $i++) {
-        $rgbDigits = 255 - hexdec(substr($hex, (2 * $i), 2));
-        $hexDigits = ($rgbDigits < 0) ? 0 : dechex($rgbDigits);
-        $new .= (strlen($hexDigits) < 2) ? '0' . $hexDigits : $hexDigits;
-    }
-    return '#' . $new;
+
+/**
+ * ChurchTools date string (UTC, ISO 8601) as local DateTime
+ */
+function ctLocalDateTime(?string $value): DateTime
+{
+    $date = new DateTime((string)$value);
+    $date->setTimezone(new DateTimeZone('Europe/Zurich'));
+    return $date;
 }
 
+/**
+ * Appointments as output rows (see bookingRows() for the keys)
+ */
+function appointmentRows(array $calEntries): array
+{
+    $rows = [];
+    foreach ($calEntries as $entry) {
+        $calendar = $entry->getCalendar();
+        $rows[] = [
+            'start'   => ctLocalDateTime($entry->getStartDate()),
+            'end'     => ctLocalDateTime($entry->getEndDate()),
+            'legend'  => $calendar->getName(),
+            'color'   => $calendar->getColor(),
+            'title'   => (string)$entry->getCaption(),
+            'remarks' => $entry->getNote(),
+            'info'    => $entry->getInformation(),
+            'link'    => $entry->getLink(),
+            'address' => makeAddressString($entry->getAddress()),
+            'tags'    => formatTagNames($entry),
+            'image'   => ($entry->getImage() != null) ? $entry->getImage()->getFileUrl() : '',
+        ];
+    }
+    return $rows;
+}
+
+/**
+ * Resource bookings as output rows. The title is "<resource>: <caption>" unless the
+ * resource is the only selection (it is then the title of the output); bookings that
+ * still wait for confirmation are marked.
+ *
+ * @param array  $bookings          ResourceBooking models
+ * @param array  $outputResources   selected resources, keyed by ID
+ * @param string $resourceColor     background color of all bookings
+ * @param bool   $prefixResource    put the resource name in front of the caption
+ */
+function bookingRows(array $bookings, array $outputResources, string $resourceColor, bool $prefixResource): array
+{
+    $rows = [];
+    foreach ($bookings as $booking) {
+        $resourceId = $booking->getResource()?->getId();
+        if ($resourceId !== null && !isset($outputResources[(string)$resourceId])) {
+            continue; // The API filters by resource_ids already; never show unselected resources
+        }
+        $resourceName = ($resourceId !== null)
+            ? $outputResources[(string)$resourceId]->getName()
+            : 'Ressource';
+        $title = (string)$booking->getCaption();
+        if ($prefixResource) {
+            $title = $resourceName.': '.$title;
+        }
+        if ((string)$booking->getStatusId() === '1') {
+            $title .= ' (unbestätigt)';
+        }
+        $rows[] = [
+            'start'   => ctLocalDateTime($booking->getStartDate()),
+            'end'     => ctLocalDateTime($booking->getEndDate()),
+            'legend'  => $resourceName,
+            'color'   => $resourceColor,
+            'title'   => $title,
+            'remarks' => $booking->getNote(),
+            'info'    => null,
+            'link'    => null,
+            'address' => (string)$booking->getLocation(),
+            'tags'    => '',
+            'image'   => '',
+        ];
+    }
+    return $rows;
+}
 
 /**
  * Filter cal entries, depedning on public/private setting

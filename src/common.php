@@ -32,6 +32,11 @@ function ctStartSession(): void
     }
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
+    // Every page starts the session first, so the security headers go out here too
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: frame-ancestors 'none'");
+    header('Referrer-Policy: same-origin');
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
@@ -128,7 +133,7 @@ function ctResolveServerURL(?string $userInput): string
         throw new UserInputException('Der Server '.$host.' wurde nicht gefunden.');
     }
     foreach ($addresses as $ip) {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        if (!ctIsPublicIp($ip)) {
             throw new UserInputException('Der Server '.$host.' ist nicht erlaubt.');
         }
     }
@@ -141,6 +146,37 @@ function ctResolveServerURL(?string $userInput): string
         ]));
     }
     return $host;
+}
+
+/**
+ * Only globally routable addresses. FILTER_FLAG_GLOBAL_RANGE also rejects ranges that
+ * NO_PRIV/NO_RES let through, such as 100.64.0.0/10 (carrier-grade NAT, used for
+ * internal networks by Tailscale, Kubernetes and cloud providers) and 6to4 2002::/16
+ * (which embeds an IPv4 address such as 127.0.0.1).
+ */
+function ctIsPublicIp(string $ip): bool
+{
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) {
+        return false;
+    }
+    // NAT64 (64:ff9b::/96, 64:ff9b:1::/48) embeds an IPv4 address that a NAT64 gateway
+    // would connect to, including internal ones; GLOBAL_RANGE allows these prefixes
+    $packed = inet_pton($ip);
+    return $packed !== false && !(strlen($packed) === 16 && str_starts_with($packed, "\x00\x64\xff\x9b"));
+}
+
+/**
+ * Message of an exception that may be shown to the user. Errors the user can correct
+ * and ChurchTools API errors are shown; anything else (PHP errors, library failures)
+ * is logged and replaced by a generic text, so no file paths or internals leak.
+ */
+function ctPublicErrorMessage(Throwable $e): string
+{
+    if ($e instanceof UserInputException || $e instanceof \CTApi\Exceptions\CTRequestException) {
+        return $e->getMessage();
+    }
+    error_log('ct-pdfcalendar: '.get_class($e).': '.$e->getMessage().' in '.$e->getFile().':'.$e->getLine());
+    return 'Interner Fehler. Bitte später erneut versuchen.';
 }
 
 /**
