@@ -4,10 +4,8 @@ require __DIR__.'/vendor/autoload.php';
 require __DIR__.'/common.php';
 
 use \CTApi\CTConfig;
-use \CTApi\Models\Common\Config\ConfigRequest;
 use \CTApi\Models\Calendars\Calendar\CalendarRequest;
 use \CTApi\Models\Calendars\Resource\ResourceRequest;
-use \CTApi\Models\Events\Service\ServiceRequest;
 use \CTApi\Models\Common\Tag\TagRequest;
 
 ctStartSession();
@@ -17,7 +15,6 @@ $password= (string)filter_input(INPUT_POST, "password");
 
 $hasError= false;
 $errorMessage= null;
-$visibleCalendars;
 try
 {
     ctCheckCsrf();
@@ -28,10 +25,8 @@ try
         $userName,
         $password
     );
-    $configData= ConfigRequest::getConfig();
     $visibleCalendars = CalendarRequest::all();
-    
-//    var_dump($calMasterData->getUnparsedDataBlocks());
+
     $allResources= ResourceRequest::all();
     $allResourceTypes= [];
     foreach ($allResources as $resource) {
@@ -45,40 +40,19 @@ try
             array_push($allResourceTypes, $resource->getResourceType());
         }
     }
-//    var_dump($resourceMasterData);
-//    var_dump($resourceMasterData->getUnparsedDataBlocks());
-    $serviceMasterData= ServiceRequest::all();
-//    var_dump($serviceMasterData->getUnparsedDataBlocks());
     $appointmentTags= TagRequest::allAppointmentTags();
 
-//    $personMasterData= $api->getPersonMasterData();
-//    var_dump($personMasterData->getUnparsedDataBlocks());
-//    $groupTypes= $personMasterData->getGroupTypes();
-//    var_dump($groupTypes);
-//    
-//    $groups= $personMasterData->getGroups();
-//    var_dump($groups);
-
-//    $groupMeetings= $api->getGroupMeetings(138);
-//    var_dump($groupMeetings);
-    
-//    $visibleCalendars= $calMasterData->getCalendars();
-
-
-//    $visibleResourceTypes= $resourceMasterData->getResourceTypes();
-//    $visibleResources= $resourceMasterData->getResources();
-//    $visibleServiceGroups= $serviceMasterData->getServiceGroups();
-//    $visibleServices= $serviceMasterData->getServiceEntries();
- 
     // New session id after login against session fixation; only the ChurchTools
     // session cookies are kept, never the password
     session_regenerate_id(true);
     unset($_SESSION['userName'], $_SESSION['password']);
     ctSaveApiSession($serverURL);
 }
-catch (Exception $e)
+catch (Throwable $e)
 {
-    $errorMessage= $e->getMessage();
+    // Throwable, not Exception: e.g. serverURL[]=x makes filter_input() return false,
+    // a TypeError that would otherwise end in an unhandled fatal error
+    $errorMessage= ctPublicErrorMessage($e);
     $hasError= true;
     unset($_SESSION['serverURL'], $_SESSION['ctCookies'], $_SESSION['userName'], $_SESSION['password']);
 }
@@ -96,7 +70,8 @@ catch (Exception $e)
         <script>
             function updateSubmitButtons()
             {
-                var checked = document.querySelectorAll('input[id^="CAL_"]:checked').length > 0;
+                // A calendar or a resource must be selected ("REST_" type headers do not match "RES_")
+                var checked = document.querySelectorAll('input[id^="CAL_"]:checked, input[id^="RES_"]:checked').length > 0;
                 document.getElementById('btnPDF').disabled = !checked;
                 document.getElementById('btnXLSX').disabled = !checked;
             }
@@ -136,37 +111,9 @@ catch (Exception $e)
                 var isChecked= headerCB.checked;
                 var restCBS= document.getElementsByClassName("RES_"+resTypeIdToToggle);
                 Array.prototype.forEach.call(restCBS, function(el) {
-                    // Do stuff here
                     el.checked= isChecked;
                 });
-            }
-            function toggleSrvGrpCat(idToToggle)
-            {
-                    //var divTitle= document.getElementById("ID_"+idToToggle+"_TITLE");
-                    var divPlus= document.getElementById("SRVGRP_"+idToToggle+"_PLUS");
-                    var divContent= document.getElementById("SRVGRP_WRAPPER_"+idToToggle);
-                    if (divContent.style.display === "none" || divContent.style.display === "" )
-                    {
-                            divPlus.classList.add("fa-square-minus");
-                            divPlus.classList.remove("fa-square-plus");
-                            divContent.style.display= "block";
-                    }
-                    else
-                    {
-                            divPlus.classList.remove("fa-square-minus");
-                            divPlus.classList.add("fa-square-plus");
-                            divContent.style.display = "none";
-                    }
-            }
-            function toggleSrvGrp(srvGrpIdToToggle)
-            {
-                var headerCB= document.getElementById("SRVGRP_"+srvGrpIdToToggle);
-                var isChecked= headerCB.checked;
-                var restCBS= document.getElementsByClassName("SRV_"+srvGrpIdToToggle);
-                Array.prototype.forEach.call(restCBS, function(el) {
-                    // Do stuff here
-                    el.checked= isChecked;
-                });
+                updateSubmitButtons();
             }
             document.addEventListener('DOMContentLoaded', function() {
                 document.querySelectorAll('input[name="sel_month"]').forEach(function(el) {
@@ -230,7 +177,7 @@ catch (Exception $e)
                                 if ($resource->getResourceTypeId() == $resType->getId()) {
                                 ?>
                             &nbsp;<label class="form-check-label" for="RES_<?= h($resource->getId()) ?>">
-                                <input type="checkbox" class="form-check-input RES_<?= h($resType->getId()) ?>" id="RES_<?= h($resource->getId()) ?>" name="RES_<?= h($resource->getId()) ?>" value="RES_<?= h($resource->getId()) ?>">
+                                <input type="checkbox" class="form-check-input RES_<?= h($resType->getId()) ?>" id="RES_<?= h($resource->getId()) ?>" name="RES_<?= h($resource->getId()) ?>" value="RES_<?= h($resource->getId()) ?>" onchange="updateSubmitButtons()">
                                         <?= h($resource->getName()) ?></label><br/>
                             <?php } ?>
                         <?php }  ?>

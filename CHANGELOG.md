@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Selected resources are now part of the export. Their bookings (confirmed and waiting
+  for confirmation, the latter marked "(unbestätigt)") appear in the PDF as grey entries
+  "<Ressource>: <Titel>" with a "Ressourcen" legend entry, and in the XLSX as rows with
+  the resource name, sorted by time together with the appointments. Before, the resource
+  selection had no effect. The PDF/XLSX buttons are now also enabled when only resources
+  are selected.
 - XLSX: the appointment description ("Weitere infos") is formatted like in ChurchTools.
   ChurchTools stores it as Markdown; the export now shows bold, italic, strikethrough
   and code, larger bold headings, bullet and numbered lists, quotes and code blocks
@@ -15,7 +21,33 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   The column is 60 characters wide and multi-line descriptions wrap.
 
 ### Changed
+- **PDF library a-schild/pdfcalendarbuilder 2.0.0 with TCPDF 7** (was 1.0.16 with TCPDF 6,
+  which has an unpatched SSRF advisory). TCPDF 7 ships no font files: `composer install`
+  now generates them (new `src/tools/build-fonts.php`, needs network access); the release
+  package contains them already. Days with more than 100 entries end with a
+  "Weitere Termine..." box.
+- Updated dependencies: phpoffice/phpspreadsheet 5.13.0, guzzlehttp/guzzle 7.19.0,
+  guzzlehttp/psr7 2.13.8, monolog/monolog 3.14.0
 - New dependency league/commonmark 2.10 (Markdown parser)
+- The login no longer loads the ChurchTools configuration and the service list, which were
+  never used; removed dead code
+
+### Security
+- guzzlehttp/guzzle 7.19.0 fixes two low severity advisories (GHSA-q8xj-qg45-4pvq,
+  GHSA-fhrc-5gm6-wm85)
+- A user entered server must now resolve to a globally routable address only: carrier-grade
+  NAT (100.64.0.0/10, used for internal networks e.g. by Tailscale and Kubernetes), 6to4
+  and NAT64 addresses and other special ranges were accepted before
+- Unexpected errors show a generic message and are written to the PHP error log instead
+  of showing internal details; malformed form fields no longer cause a PHP fatal error
+- New response headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy: frame-ancestors 'none'`, `Referrer-Policy: same-origin`
+- `.htaccess` also blocks `tools/` and `markdown.php`; the release package no longer
+  contains the TCPDF developer scripts
+
+### Fixed
+- XLSX download sent an invalid Content-Type header (`vnd.openxmlformats-...` without
+  `application/`)
 
 ## [1.5.1 2026-11-30]
 

@@ -30,6 +30,13 @@ P=/c/laragon/bin/php/php-8.3.33-Win32-vs16-x64
   -d extension=php_fileinfo.dll /c/laragon/bin/composer/composer.phar install
 ```
 
+`-d` flags do not reach child processes: `composer install` runs
+`src/tools/build-fonts.php`, which starts tc-lib-pdf-font's `build_fonts.php`, which
+runs a nested `composer install` — that one fails with the openssl error again. Use a
+php.ini instead and point `PHPRC` at its directory (in the session scratchpad, not the
+repo): `extension_dir="<php>/ext"` plus `extension=openssl`, `mbstring`, `zip`, `curl`,
+`gd`, `fileinfo`.
+
 `src/composer.json` pins `config.platform.php` to `8.2.0`, the declared minimum, so a
 local PHP 8.3 does not lock packages that need 8.3 (e.g. maennchen/zipstream-php 3.2).
 Raise both together when dropping PHP 8.2.
@@ -44,11 +51,25 @@ composer install --no-dev --optimize-autoloader    # production
 
 There is no test suite, linter, or build step beyond Composer.
 
+**PDF fonts:** pdfcalendarbuilder 2.x uses TCPDF 7, which ships no font files. The
+root `composer.json` runs `src/tools/build-fonts.php` as post-install/post-update
+script (a dependency's own Composer scripts never run in the root project). It builds
+`vendor/tecnickcom/tc-lib-pdf-font/target/fonts/` (~42 MB, needs network, ~15 s) when
+`core/helvetica.json` is missing, then deletes the ~117 MB of downloaded sources in
+`util/vendor`. The library uses `freesans` (`freefont/`); TCPDF loads `core/` by
+default. Without them: `unable to read file: helvetica.json`. `composer run build-fonts`
+repeats the step. The script exits with 404 unless run from the CLI (it lies in the
+web root).
+
 ## Releases
 
 GitHub Actions (`.github/workflows/build-plugin.yml`) triggers on `v*` tags, runs
 `composer install --no-dev` in `src/`, zips the project as
 `churchtools-pdfcalendar-<tag>.zip` and publishes a GitHub Release with it.
+
+The workflow keeps only the `core` and `freefont` font sets (7.4 MB instead of 42 MB),
+asserts that `helvetica.json` and `freesans.json` exist, and removes the font sources
+and `tcpdf/scripts` (developer scripts that run shell commands).
 
 Release notes are taken from the matching `CHANGELOG.md` section, so **add the entry
 before tagging**. The heading must be `## [<version> <date>]` (older entries without a
@@ -63,7 +84,16 @@ Three-page stateless web flow — no database, no framework, no MVC. All data co
 
 1. **`src/index.php`** — Login form. Collects ChurchTools server URL (or reads it from `config.php`), email, password. POSTs to step 2.
 2. **`src/selectcalendars.php`** — Authenticates via ChurchTools API, fetches available calendars/resources/services/tags, renders selection UI with output options (time period, paper size, orientation, filters, colors). Two submit buttons: PDF or XLSX.
-3. **`src/generatecalendar.php`** — Restores the ChurchTools session from the saved cookies, fetches appointments for the selected date range, applies public/private and tag filters, generates the chosen output format and streams it as a download.
+3. **`src/generatecalendar.php`** — Restores the ChurchTools session from the saved cookies, fetches appointments for the selected date range, applies public/private and tag filters, fetches the bookings of the selected resources, generates the chosen output format and streams it as a download.
+
+Per month, appointments and bookings are turned into common rows (`appointmentRows()`,
+`bookingRows()`: start/end as local `DateTime`, legend, color, title, remarks, info,
+link, address, tags, image), sorted by start and written by one PDF/XLSX loop.
+Bookings come from `ResourceBookingsRequest::forResources()` with `status_ids` 1 and 2
+(`$bookingStatusIds`; 3 = rejected, 99 = deleted); `calculated` dates are the occurrence
+of a repeating booking. Resources have no color, so all bookings use `$resourceColor`
+and the title starts with the resource name unless one resource is the only selection.
+Tags and the public/private filter apply to appointments only.
 
 Shared helpers live in **`src/common.php`** (included by every page): hardened session
 start, `ctLogout()` (used by `src/logout.php`), CSRF token, server URL validation,
@@ -87,13 +117,21 @@ as text, never interpreted. Only the description is Markdown: title and "Bemerku
 - Every POST form carries `csrfToken` (`ctCsrfToken()`), and every POST handler calls
   `ctCheckCsrf()`.
 - The server URL comes from `ctResolveServerURL()`: `config.php` wins; user input must
-  be a public host name. It installs a `CTClient` without redirects, pinned via
+  be a host name whose addresses all pass `ctIsPublicIp()` (`FILTER_FLAG_GLOBAL_RANGE`
+  plus a NAT64 `64:ff9b::/32` check; the older `NO_PRIV|NO_RES` flags let 100.64.0.0/10
+  and 6to4 through). It installs a `CTClient` without redirects, pinned via
   `CURLOPT_RESOLVE` to the checked IP (against DNS rebinding).
+- Page handlers catch `Throwable` (array form fields cause `TypeError`s) and show
+  `ctPublicErrorMessage($e)`: messages of `UserInputException` and the API client's
+  `CTRequestException` family; anything else is logged and replaced by a generic text.
+- `ctStartSession()` also sends the security headers (nosniff, `X-Frame-Options: DENY`,
+  `frame-ancestors 'none'`, `Referrer-Policy`). There is no full CSP: the pages use
+  inline scripts, `onclick` handlers and inline styles.
 - XLSX text cells use `ctSetText()` (`setCellValue()` turns a leading `=` into a
   formula); only `ctIsWebUrl()` links become hyperlinks.
 - `common.php` disables the API client file log (`CTLog::enableFileLog(false)`), which
   would otherwise write into `vendor/` inside the web root. `src/.htaccess` blocks
-  `vendor/`, Composer files and `config.php`.
+  `vendor/`, `tools/`, Composer files, `config.php`, `common.php` and `markdown.php`.
 - The API client does *not* round-trip the session cookie via
   `getSessionCookieString()`/`setSessionCookie()`: the string loses the domain of a
   host-only cookie, so the restored cookie is never sent. Save/restore the
@@ -105,7 +143,7 @@ as text, never interpreted. Only the description is Markdown: title and "Bemerku
 | Package | Purpose |
 |---------|---------|
 | `5pm-hdh/churchtools-api` | ChurchTools REST API client (custom branch: `dev-appointment-tag-support`) |
-| `a-schild/pdfcalendarbuilder` | PDF calendar grid generation (wraps TCPDF) |
+| `a-schild/pdfcalendarbuilder` | PDF calendar grid generation (2.x, wraps TCPDF 7; see "PDF fonts") |
 | `phpoffice/phpspreadsheet` | XLSX generation |
 | `league/commonmark` | Parses the Markdown of appointment descriptions for the XLSX rich text |
 
